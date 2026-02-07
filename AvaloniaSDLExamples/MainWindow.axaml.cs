@@ -26,7 +26,7 @@ namespace AvaloniaSDLExamples
             ContentArea.Children.Add(NewControl);
 
             SDLTextureElement Texture = GenerateTestTexture(NewControl);
-            NewControl.AddControl(Texture);
+            NewControl.AddElement(Texture);
         }
 
         private void NativeHost_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -38,7 +38,7 @@ namespace AvaloniaSDLExamples
             ContentArea.Children.Add(NewControl);
 
             SDLTextureElement Texture = GenerateTestTexture(NewControl);
-            NewControl.AddControl(Texture);
+            NewControl.AddElement(Texture);
         }
 
         private void PositionSDLControl(Control NewControl)

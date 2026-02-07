@@ -29,8 +29,7 @@ public unsafe class SDLControl : Control, ISDLControl
     public SDL_Renderer* EmbeddedRenderer { get; private set; }
     public SDL_Texture* RenderTarget { get; private set; }
     private static Mutex RenderTargetMutex = new Mutex();
-    public Visual? OverlayVisual = null;
-
+    
     SDL_Renderer* ISDLControl.GetRenderer() { return EmbeddedRenderer; }
     void IDisposable.Dispose() { DestroyResources(); }
 
@@ -40,14 +39,15 @@ public unsafe class SDLControl : Control, ISDLControl
 
     public SDLControl()
     {
+        // Do some early SDL initialization and then wait for the control to be loaded
         SDL_Init(SDL_InitFlags.SDL_INIT_VIDEO);
         // NOTE: Because this control takes over the existing window it causes mouse events to 
         //       behave strangely (Avalonia stops sending mouse events to its widgets). This is
         //       turned on by default and is normally desirable for things like dragging beyond
         //       the extent of the window. SEE: https://wiki.libsdl.org/SDL3/SDL_HINT_MOUSE_AUTO_CAPTURE
         SDL_SetHint(SDL_HINT_MOUSE_AUTO_CAPTURE, "0");
-        this.Loaded += SDLControl_Loaded;
-        this.SizeChanged += SDLControl_SizeChanged;
+        this.Loaded += OnLoaded;
+        this.SizeChanged += OnSizeChanged;
     }
 
     ~SDLControl()
@@ -85,6 +85,7 @@ public unsafe class SDLControl : Control, ISDLControl
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        // Save off the handle for our root window
         Handle = (e.Parent.GetVisualRoot() as Avalonia.Controls.Window)!.TryGetPlatformHandle()!.Handle;
     }
 
@@ -94,8 +95,9 @@ public unsafe class SDLControl : Control, ISDLControl
         base.OnDetachedFromVisualTree(e);
     }
 
-    private void SDLControl_Loaded(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private void OnLoaded(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
+        // Initialize SDL using our Handle we are provided. Use the appropriate `SDL_PROP_WINDOW_CREATE_*_POINTER` for your platform.
         SDL_PropertiesID prop = SDL_CreateProperties();
         SDL_SetPointerProperty(prop, SDL_PROP_WINDOW_CREATE_WIN32_HWND_POINTER, Handle);
         SDL_SetPointerProperty(prop, SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN, 1);
@@ -110,17 +112,17 @@ public unsafe class SDLControl : Control, ISDLControl
         QueueRenderFrame();
     }
 
-    public void AddControl(SDLElement Control)
+    public void AddElement(SDLElement Element)
     {
         ElementsTargetMutex.WaitOne();
-        Elements.Add(Control);
+        Elements.Add(Element);
         ElementsTargetMutex.ReleaseMutex();
     }
 
-    public void RemoveControl(SDLElement Control)
+    public void RemoveElement(SDLElement Element)
     {
         ElementsTargetMutex.WaitOne();
-        Elements.Remove(Control);
+        Elements.Remove(Element);
         ElementsTargetMutex.ReleaseMutex();
     }
 
@@ -178,12 +180,12 @@ public unsafe class SDLControl : Control, ISDLControl
         ElementsTargetMutex.WaitOne();
         List<SDLElement> ElementsCopy = new List<SDLElement>(Elements);
         ElementsTargetMutex.ReleaseMutex();
-        foreach (SDLElement Control in ElementsCopy)
+        foreach (SDLElement Element in ElementsCopy)
         {
-            Control.Draw(this);
+            Element.Draw(this);
         }
 
-        // Render out the contents of the framebuffer to a bitmap so we can give it to Avalonia for rendering
+        // Create a bitmap equal in size to our SDL surface.
         if (OverlayWriteBitmap == null ||
                 ((int)Bounds.Width != (int)OverlayWriteBitmap.Size.Width) ||
                 ((int)Bounds.Height != (int)OverlayWriteBitmap.Size.Height))
@@ -192,7 +194,7 @@ public unsafe class SDLControl : Control, ISDLControl
                    new Avalonia.Vector(96, 96), PixelFormat.Rgba8888, AlphaFormat.Opaque);
         }
 
-        // Copy the rendered surface to a bitmap so we can draw it to the Avalonia canvas.
+        // Copy the contents of the framebuffer to a bitmap so we can give it to Avalonia for rendering
         using (LockedSDLTextureData LockedTexture = new LockedSDLTextureData(SDL_RenderReadPixels(EmbeddedRenderer, null), OverlayWriteBitmap.Dpi))
         {
             using (var LockedBitmap = OverlayWriteBitmap.Lock())
@@ -208,7 +210,7 @@ public unsafe class SDLControl : Control, ISDLControl
         RenderTargetMutex.ReleaseMutex();
     }
 
-    private void SDLControl_SizeChanged(object? sender, SizeChangedEventArgs e)
+    private void OnSizeChanged(object? sender, SizeChangedEventArgs e)
     {
         if (RenderTarget != null)
         {

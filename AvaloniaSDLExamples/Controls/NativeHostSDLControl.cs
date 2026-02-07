@@ -39,9 +39,10 @@ public unsafe class NativeHostSDLControl : NativeControlHost, ISDLControl
     
     public NativeHostSDLControl()
     {
+        // Do some early SDL initialization and then wait for the control to be loaded
         SDL_Init(SDL_InitFlags.SDL_INIT_VIDEO);
-        this.Loaded += NativeHostSDLElement_Loaded;
-        this.SizeChanged += NativeHostSDLElement_SizeChanged;
+        this.Loaded += OnLoaded;
+        this.SizeChanged += OnSizeChanged;
     }
 
     ~NativeHostSDLControl()
@@ -78,6 +79,7 @@ public unsafe class NativeHostSDLControl : NativeControlHost, ISDLControl
 
     protected override IPlatformHandle CreateNativeControlCore(IPlatformHandle parent)
     {
+        // This creates the child window handle
         var handle = base.CreateNativeControlCore(parent);
         Handle = handle.Handle;
         return handle;
@@ -89,14 +91,16 @@ public unsafe class NativeHostSDLControl : NativeControlHost, ISDLControl
         base.OnDetachedFromVisualTree(e);
     }
 
-    private void NativeHostSDLElement_Loaded(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private void OnLoaded(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
+        // Initialize SDL using our Handle we are provided. Use the appropriate `SDL_PROP_WINDOW_CREATE_*_POINTER` for your platform.
         SDL_PropertiesID prop = SDL_CreateProperties();
         SDL_SetPointerProperty(prop, SDL_PROP_WINDOW_CREATE_WIN32_HWND_POINTER, Handle);
         SDL_SetPointerProperty(prop, SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN, 1);
         EmbeddedWindow = SDL_CreateWindowWithProperties(prop);
         Debug.Assert(EmbeddedWindow != null);
 
+        // Use the simplified Renderer API
         EmbeddedRenderer = SDL_CreateRenderer(EmbeddedWindow, (byte*)null);
         Debug.Assert(EmbeddedRenderer != null);
 
@@ -105,17 +109,17 @@ public unsafe class NativeHostSDLControl : NativeControlHost, ISDLControl
         QueueRenderFrame();
     }
 
-    public void AddControl(SDLElement Control)
+    public void AddElement(SDLElement Element)
     {
         ElementsTargetMutex.WaitOne();
-        Elements.Add(Control);
+        Elements.Add(Element);
         ElementsTargetMutex.ReleaseMutex();
     }
 
-    public void RemoveControl(SDLElement Control)
+    public void RemoveElement(SDLElement Element)
     {
         ElementsTargetMutex.WaitOne();
-        Elements.Remove(Control);
+        Elements.Remove(Element);
         ElementsTargetMutex.ReleaseMutex();
     }
 
@@ -168,9 +172,9 @@ public unsafe class NativeHostSDLControl : NativeControlHost, ISDLControl
         ElementsTargetMutex.WaitOne();
         List<SDLElement> ElementsCopy = new List<SDLElement>(Elements);
         ElementsTargetMutex.ReleaseMutex();
-        foreach (SDLElement Control in ElementsCopy)
+        foreach (SDLElement Element in ElementsCopy)
         {
-            Control.Draw(this);
+            Element.Draw(this);
         }
 
         // Finish pushing the surface to screen.
@@ -180,7 +184,7 @@ public unsafe class NativeHostSDLControl : NativeControlHost, ISDLControl
         RenderTargetMutex.ReleaseMutex();
     }
 
-    private void NativeHostSDLElement_SizeChanged(object? sender, SizeChangedEventArgs e)
+    private void OnSizeChanged(object? sender, SizeChangedEventArgs e)
     {
         if (RenderTarget != null)
         {
